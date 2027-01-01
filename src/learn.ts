@@ -3,6 +3,7 @@ import type { Backtest, History, Score, Versions } from "./backtest.ts";
 import { scan } from "./engine.ts";
 import type { RuleBody } from "./engine.ts";
 import type { Commit, Repo } from "./git.ts";
+import { addUsage, parseJson } from "./llm.ts";
 import type { Ask, Usage } from "./llm.ts";
 import { verify } from "./verify.ts";
 
@@ -87,10 +88,8 @@ function scoutCode(rule: unknown, files: Versions): string {
   return Array.from({ length: Math.min(snippets.length, MAX_SNIPPETS) }, (_, i) => snippets[Math.floor(i * step)]).join("\n\n");
 }
 
-const json = (text: string) => JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
-
 function parseDraft(text: string, fallbackId: string): Draft | { skip: string } {
-  const reply = json(text);
+  const reply = parseJson(text);
   if (reply.skip) return { skip: String(reply.skip) };
   if (!reply.rule || typeof reply.rule !== "object") throw new Error('missing "rule"');
   return {
@@ -130,7 +129,7 @@ export async function learn(
 
   const call = async (system: string, prompt: string): Promise<string> => {
     const reply = await ask(system, prompt);
-    for (const key of ["calls", "input", "output", "usd"] as const) result.usage[key] += reply.usage[key];
+    addUsage(result.usage, reply.usage);
     return reply.text;
   };
 
@@ -167,7 +166,7 @@ export async function learn(
     let problem: string;
     try {
       const draft = parseDraft(text, shortId);
-      scout = json(text).scout ?? scout;
+      scout = parseJson(text).scout ?? scout;
       if ("skip" in draft) return skip(draft.skip);
       Object.assign(result, draft);
       const tested = await tryDraft(draft);
@@ -226,7 +225,7 @@ export async function learn(
   if (evidence.length) {
     const list = evidence.map(({ sha, subject }, i) => `#${i + 1} ${subject}\n${repo.diff(sha, 1).slice(0, 1500)}`);
     try {
-      const same: unknown = json(await call(JUDGE, `Bug class: ${best.pattern}\n\n${list.join("\n\n")}`)).same;
+      const same: unknown = parseJson(await call(JUDGE, `Bug class: ${best.pattern}\n\n${list.join("\n\n")}`)).same;
       if (Array.isArray(same)) for (const n of same) if (evidence[n - 1]) confirmed.add(evidence[n - 1]!.sha);
     } catch {
       result.attempts.push("The evidence check failed, so no other fix is counted.");

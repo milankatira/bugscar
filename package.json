@@ -21,7 +21,8 @@
         "test": "node --test tests/*.test.ts",
         "typecheck": "tsc",
         "demo": "./demo.sh",
-        "report": "node src/cli.ts report --repo repos/hono"
+        "report": "node src/cli.ts report --repo repos/hono",
+        "demo:fix": "./demo-fix.sh"
     },
     "description": "Turns fixed bugs into code checks, then replays git history to show which are worth keeping"
 }

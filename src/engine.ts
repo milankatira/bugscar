@@ -41,17 +41,27 @@ export function eraseCasts(path: string, source: string): string {
   return out + source.slice(at);
 }
 
+/** Syntax errors in a file, to notice an edit that breaks it. */
+export function countErrors(path: string, source: string): number {
+  return parse(langOf(path), source).root().findAll({ rule: { kind: "ERROR" } } as NapiConfig).length;
+}
+
 /** Expects source that went through `eraseCasts`. */
-export function scan(path: string, source: string, { rule, constraints }: RuleBody): Match[] {
-  if (!source || source.length > MAX_FILE) return [];
-  return parse(langOf(path), source)
-    .root()
-    .findAll({ rule, constraints } as NapiConfig)
-    .map((node) => {
+export function scan(path: string, source: string, rule: RuleBody): Match[] {
+  return scanAll(path, source, [rule])[0]!;
+}
+
+/** Same as `scan` for several rules, parsing the file once. */
+export function scanAll(path: string, source: string, rules: RuleBody[]): Match[][] {
+  if (!source || source.length > MAX_FILE) return rules.map(() => []);
+  const root = parse(langOf(path), source).root();
+  return rules.map(({ rule, constraints }) =>
+    root.findAll({ rule, constraints } as NapiConfig).map((node) => {
       const { start, end } = node.range();
       const text = node.text();
       return { start: start.line + 1, end: end.line + 1, text, key: text.replace(/\s+/g, "") };
-    });
+    }),
+  );
 }
 
 /** Items of `a` left after removing one copy for each equal item in `b`. */

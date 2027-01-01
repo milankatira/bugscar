@@ -7,10 +7,10 @@ trap 'rm -rf "$copy"' EXIT
 git clone -q --shared repos/hono "$copy/hono"
 cp -R repos/hono/.bugscar "$copy/hono/"
 cat > "$copy/hono/src/utils/export.ts" <<'CODE'
-export const toQuery = (filters: Record<string, string>) => {
+export const toQuery = (filters: Record<string, string | undefined>) => {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters)) {
-    params.append(key, value)
+    params.append(key, value as string)
   }
   return params
 }

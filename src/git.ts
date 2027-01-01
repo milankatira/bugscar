@@ -74,6 +74,12 @@ export class Repo {
     return [...new Set(`${changed}\n${added}`.split("\n").filter(Boolean))];
   }
 
+  /** Every source file in the working tree that git does not ignore. */
+  files(): string[] {
+    const list = this.git(["ls-files", "--cached", "--others", "--exclude-standard", "--", ...SOURCE]).toString();
+    return [...new Set(list.split("\n").filter(Boolean))];
+  }
+
   show(ref: string, path: string): string | null {
     try {
       return this.git(["show", `${ref}:${path}`]).toString();

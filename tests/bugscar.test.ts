@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -9,6 +9,8 @@ import { check } from "../src/check.ts";
 import { Repo } from "../src/git.ts";
 import { learn } from "../src/learn.ts";
 import type { Ask } from "../src/llm.ts";
+import { fix as repair } from "../src/fix.ts";
+import { parseJson } from "../src/llm.ts";
 import { eraseCasts, scan } from "../src/engine.ts";
 import { loadRules, saveRule } from "../src/store.ts";
 import { verify } from "../src/verify.ts";
@@ -136,6 +138,67 @@ test("rules with the same name from different commits are both kept", async () =
   saveRule(dir, other);
   saveRule(dir, item);
   assert.deepEqual(loadRules(dir).map((r) => r.id).filter((id) => id.startsWith("same")).sort(), ["same", "same-ffffffff"]);
+});
+
+const FIXME = "export const f = (p?: number) => p || 7;\nexport const g = 1;\n";
+
+async function runFix(test: string | undefined, ...bodies: unknown[]) {
+  const file = join(dir, "src/fixme.ts");
+  writeFileSync(file, FIXME);
+  const rules = loadRules(dir).filter((r) => r.id === "same");
+  const problems = check(repo, rules, "HEAD").problems.filter((p) => p.path === "src/fixme.ts");
+  assert.equal(problems.length, 1);
+  const { results } = await repair(repo, rules, problems, replies(...bodies), { test });
+  const source = readFileSync(file, "utf8");
+  rmSync(file);
+  return { ...results[0]!, source };
+}
+const edit = (from: string, to: string) => ({ verdict: "real", why: "0", edits: [{ old: from, new: to }] });
+
+test("fix applies a good edit", async () => {
+  const r = await runFix("exit 0", edit("p || 7", "p ?? 7"));
+  assert.equal(r.outcome, "fixed");
+  assert.equal(r.source, FIXME.replace("||", "??"));
+});
+
+test("fix leaves the file alone for false alarms and when unsure", async () => {
+  for (const verdict of ["false_alarm", "unsure"]) {
+    const r = await runFix(undefined, { verdict, why: "x", edits: [{ old: "p || 7", new: "p ?? 7" }] });
+    assert.deepEqual([r.outcome, r.source], [verdict, FIXME]);
+  }
+});
+
+test("fix rejects edits that do not help, break syntax, add a bug or are ambiguous", async () => {
+  const reasons: [object, RegExp][] = [
+    [edit("g = 1", "g = 2"), /still flags/],
+    [edit("p || 7", "p ?? ("), /no longer parses/],
+    [edit("p || 7", "(p ?? 7) || 8"), /adds a new/],
+    [edit("export const", "const"), /appears 2 times/],
+    [edit("not there", "x"), /appears 0 times/],
+  ];
+  for (const [reply, reason] of reasons) {
+    const r = await runFix(undefined, reply, reply);
+    assert.deepEqual([r.outcome, r.source], ["failed", FIXME]);
+    assert.match(r.why, reason);
+  }
+});
+
+test("fix undoes an edit when the tests fail, and can succeed on the retry", async () => {
+  const command = "! grep -q BAD src/fixme.ts";
+  const bad = edit("p || 7", "p ?? 7 /* BAD */");
+  const undone = await runFix(command, bad, bad);
+  assert.deepEqual([undone.outcome, undone.source], ["failed", FIXME]);
+  assert.equal((await runFix(command, bad, edit("p || 7", "p ?? 7"))).outcome, "fixed");
+});
+
+test("fix refuses to start when the tests already fail", async () => {
+  await assert.rejects(runFix("exit 1", edit("p || 7", "p ?? 7")), /already fails/);
+  rmSync(join(dir, "src/fixme.ts"), { force: true });
+});
+
+test("parseJson ignores text around the object", () => {
+  assert.deepEqual(parseJson('Sure: {"a":"}\\"{","b":{"c":1}} done {x}'), { a: '}"{', b: { c: 1 } });
+  assert.throws(() => parseJson('{"a":'), /no complete JSON/);
 });
 
 test("eraseCasts hides type-only syntax and keeps positions", () => {

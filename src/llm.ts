@@ -9,6 +9,27 @@ export interface Usage {
 
 export type Ask = (system: string, prompt: string) => Promise<{ text: string; usage: Usage }>;
 
+export function addUsage(total: Usage, more: Usage): void {
+  for (const key of ["calls", "input", "output", "usd"] as const) total[key] += more[key];
+}
+
+/** Reads the first JSON object in a reply, ignoring any text around it. */
+export function parseJson(text: string): any {
+  const from = text.indexOf("{");
+  let depth = 0;
+  let quoted = false;
+  for (let i = from; from >= 0 && i < text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return JSON.parse(text.slice(from, i + 1));
+  }
+  throw new Error("the reply held no complete JSON object");
+}
+
 /**
  * Uses the Claude Code CLI, so there is no API key to manage. Tools are off:
  * a hostile diff can at worst produce a bad rule, which then fails verification.

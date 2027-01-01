@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { parseArgs, styleText } from "node:util";
 import { loadVersions, pickFixes } from "./backtest.ts";
 import { check } from "./check.ts";
+import { fix } from "./fix.ts";
+import type { FixResult } from "./fix.ts";
 import { Repo } from "./git.ts";
 import { learn } from "./learn.ts";
 import type { Learned } from "./learn.ts";
@@ -16,9 +18,11 @@ const HELP = `bugscar: turn fixed bugs into checks that prove they are worth kee
   bugscar learn <commit...>     Learn a rule from each bug-fix commit (the only command that uses AI)
   bugscar learn --last <n>      Pick the n newest small bug fixes by itself (add --until <date> to go back)
   bugscar check [--base HEAD]   Flag new findings in your changes (no AI); exits 1 if any
+  bugscar fix [--test <cmd>]    Judge and fix those findings with AI; undoes any fix that fails a check
   bugscar report                Write the backtest report as HTML
 
-  --repo <dir>               Repository to work on (default: current folder)`;
+  --all                         With check or fix: look at all code, not only your changes
+  --repo <dir>                  Repository to work on (default: current folder)`;
 
 const PARALLEL = 6;
 
@@ -29,6 +33,8 @@ const { values, positionals } = parseArgs({
     base: { type: "string", default: "HEAD" },
     last: { type: "string" },
     until: { type: "string" },
+    all: { type: "boolean" },
+    test: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -44,6 +50,24 @@ function summary(item: Learned): string {
     `${styleText("green", s.verdict.padEnd(9))} ${title}`,
     `          ${item.id}${item.widened ? " (widened)" : ""}: ${item.pattern}`,
     `          original bug lived at least ${s.livedDays ?? "?"} days; ${s.otherFixes.length} other fixes (${s.laterFixes.length} later); would block ${s.blocked} of ${item.backtest!.commits} commits; ${s.open.length} open today`,
+  ].join("\n");
+}
+
+const FIX_LABEL = {
+  fixed: styleText("green", "fixed"),
+  false_alarm: styleText("dim", "false alarm"),
+  unsure: styleText("yellow", "unsure"),
+  failed: styleText("red", "not fixed"),
+};
+
+function describeFix({ problem, outcome, why, edits }: FixResult): string {
+  const mark = (text: string, sign: string, color: "red" | "green") =>
+    text.split("\n").map((line) => styleText(color, `  ${sign} ${line}`)).join("\n");
+  return [
+    `${FIX_LABEL[outcome]}  ${problem.path}:${problem.match.start}  ${problem.rule.id}`,
+    `  ${why}`,
+    ...edits.flatMap((edit) => [mark(edit.old, "-", "red"), mark(edit.new, "+", "green")]),
+    "",
   ].join("\n");
 }
 
@@ -88,12 +112,25 @@ async function main(): Promise<number> {
   if (command === "check") {
     const rules = loadRules(repo.root);
     const started = performance.now();
-    const { files, problems } = check(repo, rules, values.base);
+    const { files, problems } = check(repo, rules, values.all ? null : values.base);
     for (const { rule, path, match } of problems) {
       console.log(`${styleText("red", `${path}:${match.start}`)}  ${rule.id}\n  ${match.text.split("\n")[0]}\n  ${rule.message}\n  ${styleText("dim", `Learned from ${rule.metadata.commit.slice(0, 8)}: ${rule.metadata.learned_from}`)}\n`);
     }
-    console.log(`${problems.length} new problem(s), ${files} changed file(s), ${rules.length} rule(s), ${Math.round(performance.now() - started)} ms, 0 tokens`);
+    console.log(`${problems.length} ${values.all ? "" : "new "}problem(s), ${files} ${values.all ? "" : "changed "}file(s), ${rules.length} rule(s), ${Math.round(performance.now() - started)} ms, 0 tokens`);
     return problems.length ? 1 : 0;
+  }
+
+  if (command === "fix") {
+    const rules = loadRules(repo.root);
+    const { problems } = check(repo, rules, values.all ? null : values.base);
+    if (!values.test && problems.length) {
+      console.log(styleText("yellow", 'No --test command given, so fixes are only checked against the rules. Example: --test "npm test"\n'));
+    }
+    const { results, usage } = await fix(repo, rules, problems, askClaude, { test: values.test, onResult: (r) => console.log(describeFix(r)) });
+    const count = (outcome: FixResult["outcome"]) => results.filter((r) => r.outcome === outcome).length;
+    console.log(`${count("fixed")} fixed, ${count("false_alarm")} false alarm(s), ${count("unsure")} unsure, ${count("failed")} not fixed; ${(usage.input + usage.output).toLocaleString("en-US")} tokens, $${usage.usd.toFixed(3)} at list price`);
+    if (count("fixed")) console.log("Nothing is committed. Review the changes with: git diff");
+    return count("unsure") + count("failed") ? 1 : 0;
   }
 
   if (command === "report") {
