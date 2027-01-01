@@ -59,7 +59,7 @@ bugscar fix --test "npm test"
 2. The edit is kept only if the check stops flagging the code, the file still parses, no other rule fires, and the `--test` command passes. Otherwise the file is put back.
 3. Nothing is committed. You review the diff.
 
-Add `--all` to `check` or `fix` to cover existing code instead of only your changes.
+Add `--dry-run` to see the verdicts and suggested edits without changing any file. Add `--all` to `check` or `fix` to cover existing code instead of only your changes.
 
 ## Results on Hono
 
@@ -69,16 +69,32 @@ Add `--all` to `check` or `fix` to cover existing code instead of only your chan
 | Rules proven by a separate fix | 2 | 0 |
 | Tokens | 150,473 | 116,894 |
 
-- **A bug nobody had fixed.** Hono fixed missing WebSocket subprotocols in its Deno adapter (#4955). The rule from that fix flagged the Cloudflare Workers adapter, which has the same bug: Chrome refuses the connection when a subprotocol is requested. Reproduced with Miniflare and Chrome, and reported as [honojs/hono#5858](https://github.com/honojs/hono/issues/5858).
+- **A new bug, now fixed in Hono.** Hono fixed missing WebSocket subprotocols in its Deno adapter (#4955). The rule from that fix flagged the Cloudflare Workers adapter, which had the same bug: Chrome refused the connection when a subprotocol was requested. Reproduced with Miniflare and Chrome, and reported as [honojs/hono#5858](https://github.com/honojs/hono/issues/5858). Hono labelled it a bug and merged a fix the same day ([#5859](https://github.com/honojs/hono/pull/5859)).
 - **Fixing.** `fix --all` on Hono's 10 current findings made 5 edits that cleared 6 of them, called 4 false alarms, and used 26,338 tokens ($0.13). Its WebSocket fix connects in Chrome. The other edits are unconfirmed, and Hono's own tests were not run.
 - **An early catch.** A rule learned on 19 Feb 2026 flags a bug that was fixed 183 days later.
+
+## Results on four other projects
+
+Each project learned rules from its own recent fixes, then `fix --all` judged today's code. "Confirmed" means the bug was reproduced by running the code.
+
+| | unstorage | h3 | fastify | drizzle-orm |
+|---|---|---|---|---|
+| Rules learned (proven) | 14 (1) | 16 (0) | 15 (0) | 7 (0) |
+| Findings | 11 | 7 | 2 | 5 |
+| Judged real / false alarm / unsure / no safe edit | 7 / 3 / 1 / 0 | 2 / 4 / 0 / 1 | 1 / 0 / 1 / 0 | 0 / 0 / 5 / 0 |
+
+- **fastify, confirmed.** A fix bound `this` for route error handlers. The rule from it flagged the not-found handler, which has the same bug. The one-line fix passes the related fastify tests.
+- **unstorage, confirmed.** `snapshot`, `restoreSnapshot` and `unmount` accept a base containing `?`, which is cut off, so they act on another namespace. `setMeta` and `removeMeta` fail when called on their own.
+- **Confirmed, but already reported by others.** unstorage lists only the first 1,000 objects in Cloudflare R2 ([#880](https://github.com/unjs/unstorage/issues/880)), and `clone()` fails on h3's validated requests ([#1752](https://github.com/h3js/h3/issues/1752)).
+- **Cost.** Learning took about $3.75 and one round of judging about $0.70, at list price.
 
 ## Known limits
 
 - Most rules never catch anything beyond their own bug. The scout step cost about 70% more tokens on the first 12 fixes and did not raise the number of proven rules.
 - One project and 24 fixes is a demo, not a benchmark, and AI output varies between runs.
 - Findings in current code are often false alarms. `fix` filters some, but it can be wrong both ways, so review every edit.
-- `check --all` took about 10 seconds on Hono's 198 source files.
+- Verdicts can change between runs.
+- `check --all` took 1 to 3.4 seconds on Hono's 198 source files, depending on how busy the computer was.
 - AI decides whether two fixes are the same kind of bug. Check the linked commits.
 - The model may have seen later fixes to public projects during training.
 - JavaScript and TypeScript only.

@@ -82,7 +82,8 @@ export function pickFixes(history: History, limit: number): Commit[] {
 export async function scanHistory(rule: RuleBody, versions: Versions): Promise<Map<string, Match[]>> {
   const batches: Versions[] = [];
   for (let i = 0; i < versions.length; i += 250) batches.push(versions.slice(i, i + 250));
-  return new Map((await Promise.all(batches.map((batch) => scanBatch(rule, batch)))).flat());
+  const found = (await Promise.all(batches.map((batch) => scanBatch([rule], batch)))).flat();
+  return new Map(found.map(([sha, [matches]]) => [sha, matches!]));
 }
 
 export function replay(history: History, matches: Map<string, Match[]>): Backtest {
