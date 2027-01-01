@@ -15,7 +15,7 @@ import { loadResults, loadRules, saveResults, saveRule } from "./store.ts";
 
 const HELP = `bugscar: turn fixed bugs into checks that prove they are worth keeping
 
-  bugscar learn <commit...>     Learn a rule from each bug-fix commit (the only command that uses AI)
+  bugscar learn <commit...>     Learn a rule from each bug-fix commit (uses AI)
   bugscar learn --last <n>      Pick the n newest small bug fixes by itself (add --until <date> to go back)
   bugscar check [--base HEAD]   Flag new findings in your changes (no AI); exits 1 if any
   bugscar fix [--test <cmd>]    Judge and fix those findings with AI; undoes any fix that fails a check
