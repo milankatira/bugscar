@@ -27,7 +27,7 @@ export function scanBatch(rule: RuleBody, files: Job["message"]["files"]): Promi
 
 function start(): Worker {
   started++;
-  const worker = new Worker(new URL("./scan-worker.ts", import.meta.url));
+  const worker = new Worker(new URL(import.meta.url.endsWith(".ts") ? "./scan-worker.ts" : "./scan-worker.js", import.meta.url));
   worker.on("message", (reply) => {
     const job = running.get(worker)!;
     running.delete(worker);

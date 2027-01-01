@@ -6,9 +6,27 @@ Turns a fixed bug into a code check, then replays your git history to show wheth
 
 ![Bugscar report for Hono: 24 fixed bugs, with a timeline of when each rule would have fired](docs/report.png)
 
-## Try it
+## Install
 
-Needs Node 23.6+, and the `claude` CLI for `learn` only.
+```sh
+npm install -g bugscar
+```
+
+Needs Node 22+ and git. `learn` and `fix` also need the [Claude Code](https://claude.com/claude-code) CLI, signed in, and use your account. They send the relevant diffs and code excerpts to Claude.
+
+```sh
+bugscar learn <bug-fix commit>     # write a rule from a fix
+bugscar learn --last 12            # or let it pick small recent fixes
+bugscar check --base main          # list problems in your changes, no AI
+bugscar fix --test "npm test"      # judge and fix them
+bugscar report                     # write the HTML report
+```
+
+Each command works on the current folder; add `--repo <dir>` for another one.
+
+## Try the Hono demo
+
+From a clone of this repository, with Node 23.6+:
 
 ```sh
 npm install
@@ -18,10 +36,6 @@ npm run report   # writes repos/hono/.bugscar/report.html
 npm run demo     # plants two old bugs in a throwaway copy and catches them
 npm run demo:fix # the same, then fixes them (uses AI)
 ```
-
-On your own project: `node src/cli.ts learn --repo <dir> <bug-fix commit>`, then `node src/cli.ts check --repo <dir> --base main`. It is not on npm yet.
-
-To let Bugscar pick the fixes: add `--last 12` instead of a commit.
 
 ## How it works
 
@@ -38,7 +52,7 @@ Rules are ast-grep YAML in `.bugscar/rules`. Bugscar blanks out type casts befor
 `check` only lists problems. `fix` repairs them in your working tree:
 
 ```sh
-node src/cli.ts fix --repo <dir> --test "npm test"
+bugscar fix --test "npm test"
 ```
 
 1. AI sees the flagged code, 40 lines around it and the original fix, and answers *real*, *false alarm* or *unsure*. Only *real* leads to an edit.
@@ -71,4 +85,8 @@ Add `--all` to `check` or `fix` to cover existing code instead of only your chan
 
 ## Related work
 
-[Autogrep](https://github.com/lambdasec/autogrep) writes Semgrep rules from security patches with the same before/after check. [KNighter](https://arxiv.org/abs/2503.09002v3) does this for the Linux kernel. Bugscar's focus is the backtest: showing whether a rule earns its place.
+[Taskless](https://github.com/taskless/cli) is the closest: it turns corrections and review history into ast-grep rules, with agent integrations Bugscar does not have. [Autogrep](https://github.com/lambdasec/autogrep) writes Semgrep rules from security patches with the same before/after check. [KNighter](https://arxiv.org/abs/2503.09002v3) does this for the Linux kernel. Bugscar's focus is the backtest: showing whether a rule earns its place.
+
+## License
+
+MIT

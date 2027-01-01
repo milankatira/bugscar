@@ -1,28 +1,50 @@
 {
-    "name": "bugscar",
-    "version": "0.1.0",
-    "type": "module",
-    "private": true,
-    "bin": {
-        "bugscar": "./src/cli.ts"
-    },
-    "engines": {
-        "node": ">=23.6"
-    },
-    "dependencies": {
-        "@ast-grep/napi": "^0.51.4",
-        "yaml": "^2.9.1"
-    },
-    "devDependencies": {
-        "@types/node": "^26.6.12",
-        "typescript": "^7.1.2"
-    },
-    "scripts": {
-        "test": "node --test tests/*.test.ts",
-        "typecheck": "tsc",
-        "demo": "./demo.sh",
-        "report": "node src/cli.ts report --repo repos/hono",
-        "demo:fix": "./demo-fix.sh"
-    },
-    "description": "Turns fixed bugs into code checks, then replays git history to show which are worth keeping"
+  "name": "bugscar",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "bugscar": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@ast-grep/napi": "^0.51.4",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc",
+    "demo": "./demo.sh",
+    "report": "node src/cli.ts report --repo repos/hono",
+    "demo:fix": "./demo-fix.sh",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build"
+  },
+  "description": "Turns fixed bugs into code checks, then replays git history to show which are worth keeping",
+  "license": "MIT",
+  "author": "Milan Katira",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/milankatira/bugscar.git"
+  },
+  "homepage": "https://github.com/milankatira/bugscar#readme",
+  "bugs": "https://github.com/milankatira/bugscar/issues",
+  "keywords": [
+    "lint",
+    "ast-grep",
+    "static-analysis",
+    "code-review",
+    "bug-fix",
+    "git-history",
+    "ai",
+    "cli"
+  ],
+  "files": [
+    "dist"
+  ]
 }
