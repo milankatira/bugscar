@@ -126,9 +126,9 @@ test("learn gives up after three bad rules, and accepts a skip", async () => {
 test("check reports only new findings in changed files", async () => {
   saveRule(dir, await learn(repo, fix, replies({ id: "no-falsy", message: "Use ??", ...GOOD }, { skip: "ok" }, { same: [] })));
   const rules = loadRules(dir);
-  assert.equal(check(repo, rules, "HEAD").problems.length, 0);
+  assert.equal((await check(repo, rules, "HEAD")).problems.length, 0);
   writeFileSync(join(dir, "src/moved.ts"), "export const c = (p?: number) => p || 3;\nexport const d = (q?: number) => q || 9;\n");
-  assert.deepEqual(check(repo, rules, "HEAD").problems.map((p) => p.match.text), ["q || 9"]);
+  assert.deepEqual((await check(repo, rules, "HEAD")).problems.map((p) => p.match.text), ["q || 9"]);
 });
 
 test("rules with the same name from different commits are both kept", async () => {
@@ -142,13 +142,13 @@ test("rules with the same name from different commits are both kept", async () =
 
 const FIXME = "export const f = (p?: number) => p || 7;\nexport const g = 1;\n";
 
-async function runFix(test: string | undefined, ...bodies: unknown[]) {
+async function runFix(test: string | { dryRun: true } | undefined, ...bodies: unknown[]) {
   const file = join(dir, "src/fixme.ts");
   writeFileSync(file, FIXME);
   const rules = loadRules(dir).filter((r) => r.id === "same");
-  const problems = check(repo, rules, "HEAD").problems.filter((p) => p.path === "src/fixme.ts");
+  const problems = (await check(repo, rules, "HEAD")).problems.filter((p) => p.path === "src/fixme.ts");
   assert.equal(problems.length, 1);
-  const { results } = await repair(repo, rules, problems, replies(...bodies), { test });
+  const { results } = await repair(repo, rules, problems, replies(...bodies), typeof test === "object" ? test : { test });
   const source = readFileSync(file, "utf8");
   rmSync(file);
   return { ...results[0]!, source };
@@ -159,6 +159,27 @@ test("fix applies a good edit", async () => {
   const r = await runFix("exit 0", edit("p || 7", "p ?? 7"));
   assert.equal(r.outcome, "fixed");
   assert.equal(r.source, FIXME.replace("||", "??"));
+});
+
+test("fix --dry-run suggests the edit without writing it", async () => {
+  const r = await runFix({ dryRun: true }, edit("p || 7", "p ?? 7"));
+  assert.deepEqual([r.outcome, r.edits[0]!.new, r.source], ["real", "p ?? 7", FIXME]);
+});
+
+test("fix repairs the flagged copy when the same bug appears several times", async () => {
+  const file = join(dir, "src/twins.ts");
+  const fn = (name: string, op = "||") => `export function ${name}(p?: number) {\n  return p ${op} 7;\n}\n`;
+  writeFileSync(file, fn("a") + fn("b") + fn("c"));
+  const rules = loadRules(dir).filter((r) => r.id === "same");
+  const problems = (await check(repo, rules, "HEAD")).problems.filter((p) => p.path === "src/twins.ts");
+  assert.equal(problems.length, 3);
+  // Adds a line, so later places move; the second reply repairs c instead of b.
+  const fixOf = (name: string) => edit(`export function ${name}(p?: number) {\n  return p || 7;`, `export function ${name}(p?: number) {\n  // zero is valid\n  return p ?? 7;`);
+  const { results } = await repair(repo, rules, problems, replies(fixOf("a"), fixOf("c"), fixOf("b"), fixOf("c")));
+  const source = readFileSync(file, "utf8");
+  rmSync(file);
+  assert.deepEqual(results.map((r) => [r.outcome, r.edits[0]?.old.split("(")[0]]), ["a", "b", "c"].map((n) => ["fixed", `export function ${n}`]));
+  assert.ok(!source.includes("||"));
 });
 
 test("fix leaves the file alone for false alarms and when unsure", async () => {

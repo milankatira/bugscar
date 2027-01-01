@@ -3,8 +3,8 @@ import { Worker } from "node:worker_threads";
 import type { Match, RuleBody } from "./engine.ts";
 
 type Job = {
-  message: { rule: RuleBody; files: [sha: string, path: string, source: string][] };
-  done: (matches: [string, Match[]][]) => void;
+  message: { rules: RuleBody[]; files: [sha: string, path: string, source: string][] };
+  done: (matches: [string, Match[][]][]) => void;
   fail: (error: Error) => void;
 };
 
@@ -16,10 +16,10 @@ let started = 0;
 
 const running = new Map<Worker, Job>();
 
-/** Scans a batch of files on a shared pool of threads. */
-export function scanBatch(rule: RuleBody, files: Job["message"]["files"]): Promise<[string, Match[]][]> {
+/** Scans a batch of files with every rule on a shared pool of threads. */
+export function scanBatch(rules: RuleBody[], files: Job["message"]["files"]): Promise<[string, Match[][]][]> {
   return new Promise((done, fail) => {
-    queue.push({ message: { rule, files }, done, fail });
+    queue.push({ message: { rules, files }, done, fail });
     if (!idle.length && started < SIZE) idle.push(start());
     pump();
   });

@@ -22,6 +22,7 @@ const HELP = `bugscar: turn fixed bugs into checks that prove they are worth kee
   bugscar report                Write the backtest report as HTML
 
   --all                         With check or fix: look at all code, not only your changes
+  --dry-run                     With fix: judge and suggest, but change nothing
   --repo <dir>                  Repository to work on (default: current folder)`;
 
 const PARALLEL = 6;
@@ -35,6 +36,7 @@ const { values, positionals } = parseArgs({
     until: { type: "string" },
     all: { type: "boolean" },
     test: { type: "string" },
+    "dry-run": { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -55,6 +57,7 @@ function summary(item: Learned): string {
 
 const FIX_LABEL = {
   fixed: styleText("green", "fixed"),
+  real: styleText("red", "looks real"),
   false_alarm: styleText("dim", "false alarm"),
   unsure: styleText("yellow", "unsure"),
   failed: styleText("red", "not fixed"),
@@ -112,7 +115,7 @@ async function main(): Promise<number> {
   if (command === "check") {
     const rules = loadRules(repo.root);
     const started = performance.now();
-    const { files, problems } = check(repo, rules, values.all ? null : values.base);
+    const { files, problems } = await check(repo, rules, values.all ? null : values.base);
     for (const { rule, path, match } of problems) {
       console.log(`${styleText("red", `${path}:${match.start}`)}  ${rule.id}\n  ${match.text.split("\n")[0]}\n  ${rule.message}\n  ${styleText("dim", `Learned from ${rule.metadata.commit.slice(0, 8)}: ${rule.metadata.learned_from}`)}\n`);
     }
@@ -122,15 +125,15 @@ async function main(): Promise<number> {
 
   if (command === "fix") {
     const rules = loadRules(repo.root);
-    const { problems } = check(repo, rules, values.all ? null : values.base);
-    if (!values.test && problems.length) {
+    const { problems } = await check(repo, rules, values.all ? null : values.base);
+    if (!values.test && !values["dry-run"] && problems.length) {
       console.log(styleText("yellow", 'No --test command given, so fixes are only checked against the rules. Example: --test "npm test"\n'));
     }
-    const { results, usage } = await fix(repo, rules, problems, askClaude, { test: values.test, onResult: (r) => console.log(describeFix(r)) });
+    const { results, usage } = await fix(repo, rules, problems, askClaude, { test: values.test, dryRun: values["dry-run"], onResult: (r) => console.log(describeFix(r)) });
     const count = (outcome: FixResult["outcome"]) => results.filter((r) => r.outcome === outcome).length;
-    console.log(`${count("fixed")} fixed, ${count("false_alarm")} false alarm(s), ${count("unsure")} unsure, ${count("failed")} not fixed; ${(usage.input + usage.output).toLocaleString("en-US")} tokens, $${usage.usd.toFixed(3)} at list price`);
+    console.log(`${values["dry-run"] ? `${count("real")} look real` : `${count("fixed")} fixed`}, ${count("false_alarm")} false alarm(s), ${count("unsure")} unsure, ${count("failed")} not fixed; ${(usage.input + usage.output).toLocaleString("en-US")} tokens, $${usage.usd.toFixed(3)} at list price`);
     if (count("fixed")) console.log("Nothing is committed. Review the changes with: git diff");
-    return count("unsure") + count("failed") ? 1 : 0;
+    return count("real") + count("unsure") + count("failed") ? 1 : 0;
   }
 
   if (command === "report") {
