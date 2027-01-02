@@ -12,6 +12,7 @@ import type { Ask } from "../src/llm.ts";
 import { fix as repair } from "../src/fix.ts";
 import { parseJson } from "../src/llm.ts";
 import { eraseCasts, scan } from "../src/engine.ts";
+import { usedDefinitions } from "../src/imports.ts";
 import { loadRules, saveRule } from "../src/store.ts";
 import { verify } from "../src/verify.ts";
 
@@ -239,4 +240,32 @@ test("isBugFix ignores fixes to types, docs and tooling", () => {
   assert.equal(isBugFix("fix(types): missing response type"), false);
   assert.equal(isBugFix("docs: fix typo"), false);
   assert.equal(isBugFix("feat: add prefix option"), false);
+});
+
+test("usedDefinitions follows imports, re-exports and require, and stays in the repository", () => {
+  const root = mkdtempSync(join(tmpdir(), "bugscar-imports-"));
+  const outside = `${root}-outside.ts`;
+  const put = (name: string, text: string) => writeFileSync(join(root, name), text);
+  mkdirSync(join(root, "lib"));
+  put("equal.ts", "const loose = false;\n/** Strict by default. */\nexport default function deepEqual(a: unknown, b: unknown) { return loose || a === b; }\n");
+  put("lib/index.ts", 'export { strip as trim } from "./strip.js";\nexport * from "./more";\n');
+  put("lib/strip.ts", "export const strip = (s: string) => s.trim();\n");
+  put("lib/more.ts", "export function more() { return 1; }\n");
+  put("old.js", "function build() { return 2 }\nmodule.exports = { build }\n");
+  writeFileSync(outside, "export const secret = 1;\n");
+  const source = `import equal from "./equal";
+import { trim as cut, more } from "./lib";
+import { secret } from "../${outside.split("/").pop()}";
+import { readFileSync } from "node:fs";
+const { build } = require("./old");
+function local() { return 3; }
+equal(cut(more()), build(), secret, readFileSync, local());
+`;
+  const last = source.split("\n").at(-2)!;
+  const text = usedDefinitions(root, "main.ts", source, [last], [7, 7]);
+  for (const part of ["Strict by default", "const loose", "s.trim()", "function more", "return 2", "function local"]) assert.ok(text.includes(part), part);
+  assert.ok(!text.includes("secret"));
+  assert.ok(!usedDefinitions(root, "main.ts", source, [last], [1, 7]).includes("function local"));
+  rmSync(root, { recursive: true });
+  rmSync(outside);
 });
