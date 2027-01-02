@@ -5,6 +5,7 @@ import { countErrors, eraseCasts, scan, subtract } from "./engine.ts";
 import type { Match } from "./engine.ts";
 import type { Problem } from "./check.ts";
 import type { Repo } from "./git.ts";
+import { usedDefinitions } from "./imports.ts";
 import { addUsage, parseJson } from "./llm.ts";
 import type { Ask, Usage } from "./llm.ts";
 import type { SavedRule } from "./store.ts";
@@ -22,6 +23,7 @@ Reply with JSON only:
 
 - "real": the code shown is enough to name an input and the wrong result it gives. Include the edits.
 - "false_alarm": the code shown proves the bad case cannot happen, is handled elsewhere in it, or is the documented behaviour (comments and types count). Code that merely lacks a feature is not a bug. No edits.
+- Read the definitions given: a helper may already handle the case, now or by default, even if the old fix had to ask for it.
 - "unsure": your answer rests on an assumption about code, a library or callers that you cannot see. Say which. No edits.
 - Each "old" must be copied exactly from the file excerpt, without line numbers, and be long enough to appear once in it.
 - Make the smallest change that fixes the bug. Keep the style. Do not rename things, reformat, or restructure code just to avoid the check.`;
@@ -142,7 +144,9 @@ export async function fix(
     const excerpt = lines.slice(from, to).join("\n");
     const tail = original.slice(head.length + excerpt.length);
 
-    const prompt = `Check: ${rule.message}\n\nOld fix it was learned from:\n${oldFix(rule)}\n\nFlagged: ${path}, line ${here.start}:\n${here.text.slice(0, 800)}\n\nThat place with the lines around it (the same text may appear elsewhere; fix this one):\n${lines.slice(Math.max(0, here.start - 6), here.end + 5).join("\n").slice(0, 2000)}\n\nFile excerpt (lines ${from + 1}-${to} of ${lines.length}):\n${excerpt}${relatedLines(lines, from, to, here.text)}`;
+    const near = lines.slice(Math.max(0, here.start - 6), here.end + 5).join("\n");
+    const definitions = usedDefinitions(repo.root, path, original, [here.text, near], [from + 1, to]);
+    const prompt = `Check: ${rule.message}\n\nOld fix it was learned from:\n${oldFix(rule)}\n\nFlagged: ${path}, line ${here.start}:\n${here.text.slice(0, 800)}\n\nThat place with the lines around it (the same text may appear elsewhere; fix this one):\n${near.slice(0, 2000)}\n\nFile excerpt (lines ${from + 1}-${to} of ${lines.length}):\n${excerpt}${relatedLines(lines, from, to, here.text)}${definitions}`;
     let feedback = "";
     let failure = "";
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {

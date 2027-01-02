@@ -12,7 +12,7 @@ Turns a fixed bug into a code check, then replays your git history to show wheth
 npm install -g bugscar
 ```
 
-Needs Node 22+ and git. `learn` and `fix` also need the [Claude Code](https://claude.com/claude-code) CLI, signed in, and use your account. They send the relevant diffs and code excerpts to Claude.
+Needs Node 22+ and git. `learn` and `fix` also need the [Claude Code](https://claude.com/claude-code) CLI, signed in, and use your account. They send the relevant diffs and code to Claude, including functions that flagged code uses from other files in the repository.
 
 ```sh
 bugscar learn <bug-fix commit>     # write a rule from a fix
@@ -55,7 +55,7 @@ Rules are ast-grep YAML in `.bugscar/rules`. Bugscar blanks out type casts befor
 bugscar fix --test "npm test"
 ```
 
-1. AI sees the flagged code, 40 lines around it and the original fix, and answers *real*, *false alarm* or *unsure*. Only *real* leads to an edit.
+1. AI sees the flagged code, the file around it (all of it up to 400 lines), the functions it uses from other files, and the original fix. It answers *real*, *false alarm* or *unsure*. Only *real* leads to an edit.
 2. The edit is kept only if the check stops flagging the code, the file still parses, no other rule fires, and the `--test` command passes. Otherwise the file is put back.
 3. Nothing is committed. You review the diff.
 
@@ -87,6 +87,12 @@ Each project learned rules from its own recent fixes, then `fix --all` judged to
 - **unstorage, confirmed.** `snapshot`, `restoreSnapshot` and `unmount` accept a base containing `?`, which is cut off, so they act on another namespace. `setMeta` and `removeMeta` fail when called on their own.
 - **Confirmed, but already reported by others.** unstorage lists only the first 1,000 objects in Cloudflare R2 ([#880](https://github.com/unjs/unstorage/issues/880)), and `clone()` fails on h3's validated requests ([#1752](https://github.com/h3js/h3/issues/1752)).
 - **Cost.** Learning took about $3.75 and one round of judging about $0.70, at list price.
+
+## Reading code from other files
+
+`fix` used to see only the flagged file. On react-hook-form it called five `deepEqual(a, b)` calls real bugs, because an old fix had passed an extra argument there. The helper, in another file, had since been made strict by default. Now `fix` follows imports and shows the AI that helper, and a rerun called all five false alarms.
+
+The reruns on react-hook-form, es-toolkit, unstorage and fastify still called the bugs confirmed there real. It was one run per project, and packages from npm are not followed.
 
 ## Known limits
 

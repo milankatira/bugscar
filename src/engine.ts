@@ -1,5 +1,5 @@
 import { Lang, parse } from "@ast-grep/napi";
-import type { NapiConfig } from "@ast-grep/napi";
+import type { NapiConfig, SgNode } from "@ast-grep/napi";
 
 export interface RuleBody {
   rule: NapiConfig["rule"];
@@ -39,6 +39,11 @@ export function eraseCasts(path: string, source: string): string {
     at = to;
   }
   return out + source.slice(at);
+}
+
+/** Syntax tree of a file, or null when it is too large. */
+export function parseFile(path: string, source: string): SgNode | null {
+  return source.length > MAX_FILE ? null : parse(langOf(path), source).root();
 }
 
 /** Syntax errors in a file, to notice an edit that breaks it. */
